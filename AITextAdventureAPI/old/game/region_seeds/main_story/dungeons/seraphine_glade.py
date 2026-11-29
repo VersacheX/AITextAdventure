@@ -9,11 +9,11 @@ No boss -- short exploration and treasure dungeon.
 from typing import Dict, Any
 
 OPEN_AREA_TILE = "░"
-IMPASSABLE_TILE = "¤"
+IMPASSABLE_TILE = "♣"
 IMPASSABLE_CHANCE = 0.06
 OPEN_AREA_COLOR  = "#c8a850"
 IMPASSABLE_COLOR = "#3a2e10"
-BORDER_TILE      = "·"
+BORDER_TILE      = "♣"
 BORDER_COLOR     = "#906030"
 
 FLOOR_HOSTILES = {

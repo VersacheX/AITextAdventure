@@ -343,9 +343,12 @@ TASKS = [
         'task_acquire_events': [],
         'task_complete_events': [
             # ── Map unstable: send to city chain, loop until anchor found ──
-            { 'event_type': 'initiate_dialog', 'params': { 'npc_id': 'velka', 'dialog_id': 'velka_ch18_map_unstable' }},
-            { 'event_type': 'remove_task', 'params': { 'task_id': 'main_story_ch18_meet_velka' }},
-            { 'event_type': 'award_task', 'params': { 'task_id': 'main_story_ch18_meet_velka' }},
+            { 'event_type': 'initiate_dialog', 'params': { 'npc_id': 'velka', 'dialog_id': 'velka_ch18_map_unstable' },
+              'condition': { 'type': 'is_task_completed', 'params': { 'task_id': 'forest_large_city_type_a_ch18_find_anchor' }, 'operator': 'is_not'}},
+            { 'event_type': 'remove_task', 'params': { 'task_id': 'main_story_ch18_meet_velka' },
+              'condition': { 'type': 'is_task_completed', 'params': { 'task_id': 'forest_large_city_type_a_ch18_find_anchor' }, 'operator': 'is_not'}},
+            { 'event_type': 'award_task', 'params': { 'task_id': 'main_story_ch18_meet_velka' },
+              'condition': { 'type': 'is_task_completed', 'params': { 'task_id': 'forest_large_city_type_a_ch18_find_anchor' }, 'operator': 'is_not'}},
             # ── Anchor in hand: lock the map, proceed ──
             { 'event_type': 'initiate_dialog', 'params': { 'npc_id': 'velka', 'dialog_id': 'velka_ch18_anchor_received' },
               'condition': { 'type': 'is_task_completed', 'params': { 'task_id': 'forest_large_city_type_a_ch18_find_anchor' }}},

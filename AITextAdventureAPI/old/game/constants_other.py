@@ -164,7 +164,7 @@ STATUS_EFFECTS = {
         "name": "Elemental Attack Buff",
         "type": "elemental attack buff",
         "duration_per_level":2,
-        "magnitude_per_level":3,
+        "magnitude_per_level":1,
         "min_magnitude":3,
     },
     "elemental_defense_buff": {
@@ -173,7 +173,7 @@ STATUS_EFFECTS = {
         "name": "Elemental Defense Buff",
         "type": "elemental defense buff",
         "duration_per_level":2,
-        "magnitude_per_level":3,
+        "magnitude_per_level":1,
         "min_magnitude":3,
     },
     "elemental_debuff": {
@@ -183,7 +183,7 @@ STATUS_EFFECTS = {
         "type": "elemental debuff",
         "duration_per_level":2,
         "magnitude_per_level":1,
-        "min_magnitude":5,
+        "min_magnitude":3,
     },
     "attack_buff": {
         "id": "attack_buff",
@@ -191,7 +191,7 @@ STATUS_EFFECTS = {
         "name": "Attack Buff",
         "type": "attack buff",
         "duration_per_level":2,
-        "magnitude_per_level":4,
+        "magnitude_per_level":1,
         "min_magnitude":2,
     },
     "defense_buff": {
@@ -200,7 +200,7 @@ STATUS_EFFECTS = {
         "name": "Defense Buff",
         "type": "defense buff",
         "duration_per_level":2,
-        "magnitude_per_level":4,
+        "magnitude_per_level":1,
         "min_magnitude":2,
     },
     "attack_debuff": {
@@ -209,7 +209,7 @@ STATUS_EFFECTS = {
         "name": "Attack Debuff",
         "type": "attack debuff",
         "duration_per_level":2,
-        "magnitude_per_level":4,
+        "magnitude_per_level":1,
         "min_magnitude":2,
     },
     "defense_debuff": {
@@ -218,7 +218,7 @@ STATUS_EFFECTS = {
         "name": "Defense Debuff",
         "type": "defense debuff",
         "duration_per_level":2,
-        "magnitude_per_level":4,
+        "magnitude_per_level":1,
         "min_magnitude":2,
     },
     "strength_buff": {
@@ -227,7 +227,7 @@ STATUS_EFFECTS = {
         "name": "Strength Buff",
         "type": "strength buff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "strength_debuff": {
@@ -236,7 +236,7 @@ STATUS_EFFECTS = {
         "name": "Strength Debuff",
         "type": "strength debuff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "dexterity_debuff": {
@@ -245,7 +245,7 @@ STATUS_EFFECTS = {
         "name": "Dexterity Debuff",
         "type": "dexterity debuff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "dexterity_buff": {
@@ -254,7 +254,7 @@ STATUS_EFFECTS = {
         "name": "Dexterity Buff",
         "type": "dexterity buff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "intelligence_buff": {
@@ -263,7 +263,7 @@ STATUS_EFFECTS = {
         "name": "Intelligence Buff",
         "type": "intelligence buff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "intelligence_debuff": {
@@ -272,7 +272,7 @@ STATUS_EFFECTS = {
         "name": "Intelligence Debuff",
         "type": "intelligence debuff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "constitution_buff": {
@@ -281,7 +281,7 @@ STATUS_EFFECTS = {
         "name": "Constitution Buff",
         "type": "constitution buff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "constitution_debuff": {
@@ -290,7 +290,7 @@ STATUS_EFFECTS = {
         "name": "Constitution Debuff",
         "type": "constitution debuff",
         "duration_per_level":2,
-        "magnitude_per_level":2,
+        "magnitude_per_level":1,
         "min_magnitude":1,
     },
     "continuous_damage": {
