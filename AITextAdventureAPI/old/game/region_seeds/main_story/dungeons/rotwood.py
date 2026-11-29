@@ -8,11 +8,11 @@ Boss: Twisted Darkwood -- the animate source of the false memory rot.
 from typing import Dict, Any
 
 OPEN_AREA_TILE = "░"
-IMPASSABLE_TILE = "¤"
+IMPASSABLE_TILE = "♣"
 IMPASSABLE_CHANCE = 0.18
 OPEN_AREA_COLOR  = "#5a7838"
 IMPASSABLE_COLOR = "#1e2a10"
-BORDER_TILE      = "·"
+BORDER_TILE      = "♣"
 BORDER_COLOR     = "#3a5020"
 
 FLOOR_HOSTILES = {

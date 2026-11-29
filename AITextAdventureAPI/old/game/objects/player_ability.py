@@ -258,7 +258,7 @@ class PlayerAbility:
 				duration = tpl.get('duration')
 			else:
 				dpl = tpl.get('duration_per_level',0.5)
-					# duration_per_level == -1 indicates a permanent status until removed
+				# duration_per_level == -1 indicates a permanent status until removed
 				if dpl == -1:
 					duration = -1
 				else:
@@ -273,7 +273,7 @@ class PlayerAbility:
 			if duration == -1:
 				desc['duration'] = -1
 			else:
-					# apply percent reduction to non-permanent durations
+				# apply percent reduction to non-permanent durations
 				raw = int(max(1, int(duration)))
 				desc['duration'] = max(1, raw - int(raw * percent_reduction))
 
@@ -281,29 +281,34 @@ class PlayerAbility:
 			desc['elements'] = element_values
 
 			# magnitude: scale by number of element units so multi-element abilities are stronger
+			# note: magnitude should not be scaled based on element count which matches level... so level is already a mulitplier.
 			if tpl.get('magnitude_per_level') is not None:
 				base_mag = max(tpl.get('min_magnitude',0), int(self.level * tpl.get('magnitude_per_level')))
-				mag = int(base_mag * (1.0 - percent_reduction) * max(1, len(element_values)))
+				mag = int(base_mag * (1.0 - percent_reduction))#  * max(1, len(element_values)))
 				desc['magnitude'] = mag
 
 			# heal per turn: beneficial mirror of continuous damage (e.g. 'regen').
 			# Derived from ability power the same way damage_per_turn is, but applied
 			# as healing each turn instead of damage.
+			# note removing magnitude by element count
 			if tpl.get('heal_per_turn') is not None:
-				hpt = int(tpl.get('heal_per_turn') * (1.0 - percent_reduction) * max(1, len(element_values)))
+				hpt = int(tpl.get('heal_per_turn') * (1.0 - percent_reduction))# * max(1, len(element_values)))
 				desc['heal_per_turn'] = hpt
 			elif tpl.get('min_heal_per_turn') is not None:
+				# note removing magnitude by element count
 				hmt = max(tpl.get('min_heal_per_turn',1), int(self.level * ability_power * float(tpl.get('magnitude_per_level',0))))
-				hmt = int(hmt * (1.0 - percent_reduction) * max(1, len(element_values)))
+				hmt = int(hmt * (1.0 - percent_reduction))# * max(1, len(element_values)))
 				desc['heal_per_turn'] = hmt
 			# damage per turn: prefer explicit template value otherwise derive from magnitude/ability_power
+			# note removing magnitude by element count
 			elif tpl.get('damage_per_turn') is not None:
-				dpt = int(tpl.get('damage_per_turn') * (1.0 - percent_reduction) * max(1, len(element_values)))
+				dpt = int(tpl.get('damage_per_turn') * (1.0 - percent_reduction))# * max(1, len(element_values)))
 				desc['damage_per_turn'] = dpt
 			elif tpl.get('magnitude_per_level') is not None:
 				# use owner-scaled ability power when available
+				# note removing magnitude by element count
 				dmt = max(tpl.get('min_damage_per_turn',1), int(self.level * ability_power * float(tpl.get('magnitude_per_level'))))
-				dmt = int(dmt * (1.0 - percent_reduction) * max(1, len(element_values)))
+				dmt = int(dmt * (1.0 - percent_reduction))# * max(1, len(element_values)))
 				desc['damage_per_turn'] = dmt
 
 			# include reference to originating ability
