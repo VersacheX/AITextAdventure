@@ -23,8 +23,8 @@ _REGIONS = [
 ]
 
 _PARTY_SIZES  = ["1", "2", "3", "4", "5"]
-_MOB_SIZES    = ["1", "2", "3", "4"]
-_LEVELS       = [str(i) for i in range(1, 31)]
+_MOB_SIZES    = ["1", "2", "3", "4", "5"]
+_LEVELS       = [str(i) for i in range(1, 111)]
 
 
 class SimulationPanel(Vertical):
@@ -91,7 +91,28 @@ class SimulationPanel(Vertical):
         min-width: 12;
     }
 
-    #sim-log-header {
+    #sim-output-row {
+        height: 1fr;
+        width: 100%;
+        margin-top: 1;
+    }
+
+    #sim-left-col, #sim-right-col {
+        width: 1fr;
+        height: 100%;
+        border: solid $accent 20%;
+        padding: 0 1;
+    }
+
+    #sim-left-col {
+        margin-right: 1;
+    }
+
+    #sim-right-col {
+        margin-right: 0;
+    }
+
+    #sim-left-header, #sim-right-header {
         height: 1;
         text-style: bold;
         color: $accent;
@@ -99,7 +120,7 @@ class SimulationPanel(Vertical):
         margin-bottom: 1;
     }
 
-    #sim-log {
+    #sim-left-log, #sim-right-log {
         height: 1fr;
         min-height: 12;
         border: solid $accent 20%;
@@ -171,11 +192,21 @@ class SimulationPanel(Vertical):
                     )
 
         yield Button("▶  Run Simulation", id="sim-run-btn", variant="success")
-        yield Static("── Combat Log ──", id="sim-log-header")
-        yield ScrollableContainer(
-            Static("Configure party and hostiles, then press Run.", id="sim-log-text"),
-            id="sim-log",
-        )
+
+        with Horizontal(id="sim-output-row"):
+            with Vertical(id="sim-left-col"):
+                yield Static("── Circumstance + Simulator Output ──", id="sim-left-header")
+                yield ScrollableContainer(
+                    Static("Configure party and hostiles, then press Run.", id="sim-left-text"),
+                    id="sim-left-log",
+                )
+            with Vertical(id="sim-right-col"):
+                yield Static("── Results + Suggestions (Empirical) ──", id="sim-right-header")
+                yield ScrollableContainer(
+                    Static("Results and balancing suggestions will appear here.", id="sim-right-text"),
+                    id="sim-right-log",
+                )
+
         yield Static("", id="sim-status")
 
     # ── public API ────────────────────────────────────────────────────────
@@ -198,9 +229,10 @@ class SimulationPanel(Vertical):
     @work(thread=True, exclusive=True)
     def _run_simulation(self) -> None:
         self.app.call_from_thread(self._set_status, "Running…")
-        self.app.call_from_thread(self._set_log, "[dim]Initialising…[/dim]")
+        self.app.call_from_thread(self._set_left, "[dim]Initialising…[/dim]")
+        self.app.call_from_thread(self._set_right, "[dim]Building diagnostics…[/dim]")
         try:
-            lines = _execute_simulation(
+            payload = _execute_simulation(
                 party_size   = int(self._get_select_value("sim-party-size",  "1")),
                 party_level  = int(self._get_select_value("sim-party-level", "10")),
                 party_focus  = self._get_select_value("sim-party-focus", "technique"),
@@ -208,15 +240,25 @@ class SimulationPanel(Vertical):
                 hostile_count = int(self._get_select_value("sim-hostile-count", "1")),
                 hostile_level = int(self._get_select_value("sim-hostile-level", "10")),
             )
+            left_lines = payload.get("left", [])
+            right_lines = payload.get("right", [])
         except Exception as exc:  # noqa: BLE001
-            lines = [f"[red]Simulation error: {rich_escape(str(exc))}[/red]"]
+            left_lines = [f"[red]Simulation error: {rich_escape(str(exc))}[/red]"]
+            right_lines = ["[yellow]No diagnostics produced due to simulation error.[/yellow]"]
 
-        self.app.call_from_thread(self._set_log, "\n".join(lines))
+        self.app.call_from_thread(self._set_left, "\n".join(left_lines))
+        self.app.call_from_thread(self._set_right, "\n".join(right_lines))
         self.app.call_from_thread(self._set_status, "Done.")
 
-    def _set_log(self, markup: str) -> None:
+    def _set_left(self, markup: str) -> None:
         try:
-            self.query_one("#sim-log-text", Static).update(markup)
+            self.query_one("#sim-left-text", Static).update(markup)
+        except Exception:
+            pass
+
+    def _set_right(self, markup: str) -> None:
+        try:
+            self.query_one("#sim-right-text", Static).update(markup)
         except Exception:
             pass
 
@@ -237,11 +279,14 @@ def _execute_simulation(
     region: str,
     hostile_count: int,
     hostile_level: int,
-) -> List[str]:
+) -> dict:
     from combat_balancing_simulation.player_generator import generate_player  # noqa: PLC0415
-    from combat_balancing_simulation.run_hostile_generator import pick_hostiles_from_region  # noqa: PLC0415
+    from combat_balancing_simulation.run_hostile_generator import (  # noqa: PLC0415
+        pick_hostiles_from_filters,
+        _hostile_to_patch,
+        _estimate_player_baseline_power,
+    )
     from combat_balancing_simulation.combat_simulator import CombatSimulation  # noqa: PLC0415
-    from combat_balancing_simulation.hostile_ai_service import decide_action  # noqa: PLC0415
     from game.objects.player_game import PlayerGame  # noqa: PLC0415
 
     _FOCUSES_CYCLE = ["technique", "spirit", "magic", "tech", "skill"]
@@ -256,95 +301,140 @@ def _execute_simulation(
             focus=focus,
             target_level=party_level,
             player_game=pg,
+            seed=1337 + i,
         )
         players.append(p)
         pg.party.append(p)
 
     # ── Build hostiles ────────────────────────────────────────────────────
-    hostiles = pick_hostiles_from_region(
+    selected = pick_hostiles_from_filters(
         count=max(1, hostile_count),
         region=region,
         level=hostile_level,
+        seed=7331,
     )
-    if not hostiles:
-        return [f"[yellow]No hostiles found for region '{region}' at level {hostile_level}.[/yellow]"]
+    if not selected:
+        return {
+            "left": [f"[yellow]No hostiles found for region '{region}' at level {hostile_level}.[/yellow]"],
+            "right": ["[yellow]No diagnostics available.[/yellow]"],
+        }
+
+    hostiles = [h for _, _, h in selected]
 
     # ── Run simulation ────────────────────────────────────────────────────
-    sim   = CombatSimulation(pg, hostiles)
-    lines: List[str] = []
+    sim = CombatSimulation(pg, hostiles)
+    left_lines: List[str] = []
+    right_lines: List[str] = []
 
-    # Header
-    party_names  = ", ".join(rich_escape(p.name) for p in players)
+    # Circumstance block
+    party_names = ", ".join(rich_escape(p.name) for p in players)
     hostile_names = ", ".join(rich_escape(h.name) for h in hostiles)
-    lines.append(f"[bold]Party   :[/bold]  {party_names}  (Lv.{party_level}  {party_focus.title()})")
-    lines.append(f"[bold]Hostiles:[/bold]  {hostile_names}  (region: {region}  Lv.{hostile_level})")
-    lines.append("")
+    left_lines.append("[bold]Circumstance[/bold]")
+    left_lines.append(f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} focus={party_focus})")
+    left_lines.append(f"[bold]Hostiles:[/bold] {hostile_names}  (region={region} Lv.{hostile_level})")
+    left_lines.append("")
+    left_lines.append("[bold]Simulator Output[/bold]")
 
-    MAX_ROUNDS = 300
-    round_num  = 0
+    MAX_ROUNDS = 350
+    round_num = 0
 
     while round_num < MAX_ROUNDS:
+        players_alive = sim.is_player_annhilation()
+        hostiles_alive = sim.is_hostile_annhilation()
+        if not players_alive or not hostiles_alive:
+            break
+
         unit = sim.next_active_unit()
         if unit is None:
             break
 
-        if not sim.is_player_annhilation() and not sim.is_hostile_annhilation():
-            break
-        if sim.is_player_annhilation() and not sim.is_hostile_annhilation():
-            break
-
-        entity = unit.entity
-        is_player = unit._is_player()
-
-        if is_player:
-            # simple AI: basic attack the first alive hostile
-            target = next((u.entity for u in sim.units if not u._is_player() and u.is_alive()), None)
-            if target is None:
+        actor = unit.entity
+        if unit._is_player():
+            target_unit = next((u for u in sim.units if (not u._is_player()) and u.is_alive()), None)
+            if target_unit is None:
                 break
-            action = {"type": "basic_attack", "target": target}
+            result = sim.perform_unit_action(unit, {"type": "attack", "targets": [target_unit]})
         else:
-            # hostile AI
-            alive_players = [u.entity for u in sim.units if u._is_player() and u.is_alive()]
-            if not alive_players:
-                break
-            action = decide_action(entity, alive_players, pg)
+            result = sim.perform_unit_action(unit, {"type": "auto"})
 
-        result = sim.perform_unit_action(unit, action)
-        unit.advance_schedule()
         round_num += 1
 
-        if result:
-            actor  = rich_escape(str(getattr(entity, "name", "?")))
-            rtype  = str(result.get("type", ""))
-            target_name = rich_escape(str(getattr(result.get("target"), "name", "?")) if result.get("target") else "?")
-            dmg    = result.get("damage", 0)
-            if rtype == "basic_attack":
-                lines.append(f"  [cyan]R{round_num:>3}[/cyan]  {actor} → {target_name}  dmg [red]{dmg}[/red]")
-            elif rtype == "ability":
-                aname = rich_escape(str(result.get("ability_name", "")))
-                lines.append(f"  [cyan]R{round_num:>3}[/cyan]  {actor} uses [yellow]{aname}[/yellow] → {target_name}  dmg [red]{dmg}[/red]")
-            else:
-                lines.append(f"  [cyan]R{round_num:>3}[/cyan]  {actor}: {rich_escape(str(result))}")
+        msg = ""
+        if isinstance(result, dict):
+            msgs = result.get("messages") or []
+            if msgs:
+                msg = rich_escape(str(msgs[0]))
+        if not msg:
+            msg = rich_escape(f"{getattr(actor, 'name', '?')} acted.")
+        left_lines.append(f"  [cyan]T{round_num:>3}[/cyan]  {msg}")
 
-        # Check end conditions
-        players_alive   = sim.is_player_annhilation()
-        hostiles_alive  = sim.is_hostile_annhilation()
-        if not players_alive or not hostiles_alive:
-            break
-
-    # ── Outcome ───────────────────────────────────────────────────────────
-    lines.append("")
-    players_alive  = sim.is_player_annhilation()
+    players_alive = sim.is_player_annhilation()
     hostiles_alive = sim.is_hostile_annhilation()
 
+    left_lines.append("")
     if players_alive and not hostiles_alive:
-        lines.append("[green bold]Result: PARTY WINS[/green bold]")
+        outcome = "PARTY WINS"
+        left_lines.append("[green bold]Result: PARTY WINS[/green bold]")
     elif hostiles_alive and not players_alive:
-        lines.append("[red bold]Result: PARTY WIPED[/red bold]")
+        outcome = "PARTY WIPED"
+        left_lines.append("[red bold]Result: PARTY WIPED[/red bold]")
     elif round_num >= MAX_ROUNDS:
-        lines.append("[yellow]Result: MAX ROUNDS REACHED (draw)[/yellow]")
+        outcome = "MAX ROUNDS REACHED"
+        left_lines.append("[yellow]Result: MAX ROUNDS REACHED (draw)[/yellow]")
     else:
-        lines.append("[dim]Result: Combat ended[/dim]")
+        outcome = "COMBAT ENDED"
+        left_lines.append("[dim]Result: Combat ended[/dim]")
+    left_lines.append(f"[dim]Rounds: {round_num}[/dim]")
 
-    lines.append(f"[dim]Rounds: {round_num}[/dim]")
-    return lines
+    # ── Empirical diagnostics block ───────────────────────────────────────
+    player_baseline = _estimate_player_baseline_power(level=int(party_level), seed=101)
+    right_lines.append("[bold]Results[/bold]")
+    right_lines.append(f"Outcome: [bold]{outcome}[/bold]")
+    right_lines.append(f"Rounds : {round_num}")
+    right_lines.append(f"Player baseline score (Lv.{party_level}): {player_baseline:.2f}")
+    right_lines.append("")
+
+    diagnostics = [
+        _hostile_to_patch(seed=s, hostile=h, source_key=rk, player_baseline=player_baseline)
+        for rk, s, h in selected
+    ]
+
+    in_band = 0
+    low_count = 0
+    high_count = 0
+    ratios: List[float] = []
+
+    right_lines.append("[bold]Suggestions[/bold]")
+    for d in diagnostics:
+        dg = d.get("diagnostics", {})
+        ratio = float(dg.get("power_ratio_vs_player", 0.0) or 0.0)
+        lo = float(dg.get("target_ratio_low", 0.0) or 0.0)
+        hi = float(dg.get("target_ratio_high", 0.0) or 0.0)
+        ratios.append(ratio)
+        if ratio < lo:
+            low_count += 1
+            status = "UNDER"
+        elif ratio > hi:
+            high_count += 1
+            status = "OVER"
+        else:
+            in_band += 1
+            status = "IN-BAND"
+
+        right_lines.append(
+            f"• {rich_escape(str(d.get('name') or d.get('seed_id') or 'hostile'))} "
+            f"[{d.get('rarity')}] ratio={ratio:.3f} target={lo:.2f}-{hi:.2f} => {status}"
+        )
+        for s in (dg.get("suggestions") or []):
+            right_lines.append(f"    - {rich_escape(str(s))}")
+
+    right_lines.append("")
+    avg_ratio = (sum(ratios) / len(ratios)) if ratios else 0.0
+    right_lines.append("[bold]Empirical summary[/bold]")
+    right_lines.append(f"Hostiles sampled: {len(diagnostics)}")
+    right_lines.append(f"Average ratio   : {avg_ratio:.3f}")
+    right_lines.append(f"In-band         : {in_band}")
+    right_lines.append(f"Under target    : {low_count}")
+    right_lines.append(f"Over target     : {high_count}")
+
+    return {"left": left_lines, "right": right_lines}
