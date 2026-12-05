@@ -159,7 +159,16 @@ def set_filter_mode(screen: "DataMgmtScreen", category: str) -> None:
     screen.query_one("#dm-ability-sort-dir", Button).display       = is_ability
     screen.query_one(NpcMusicPlayerWidget).display                  = is_npc
 
+    # Simulation/Load-Save are full-panel workflows: hide the left list pane.
+    list_panel = screen.query_one("#dm-list-panel")
     detail_panel = screen.query_one("#dm-detail-panel")
+    if is_panel:
+        list_panel.display = False
+        detail_panel.styles.width = "1fr"
+    else:
+        list_panel.display = True
+        detail_panel.styles.width = 80
+
     existing_sim = list(detail_panel.query(SimulationPanel))
     existing_load = list(detail_panel.query(LoadSavePanel))
     if is_simulation:

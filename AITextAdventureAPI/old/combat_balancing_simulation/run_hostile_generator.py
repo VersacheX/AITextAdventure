@@ -37,6 +37,16 @@ RARITY_POWER_TARGETS: Dict[str, Tuple[float, float]] = {
     "notfound": (5.00, 1000.00),
 }
 
+MOB_TYPE_PROFILES: Dict[str, Dict[str, int]] = {
+    "any": {},
+    "scout_squad": {"common": 5},
+    "raiding_party": {"uncommon": 2, "common": 2},
+    "bruiser_squad": {"rare": 1, "uncommon": 1, "common": 2},
+    "mob_squad": {"rare": 2, "uncommon": 2},
+    "delta_squad": {"rare": 3},
+    "mega_boss_battle": {"superrare": 1, "uncommon": 2},
+}
+
 
 def _collect_seed_sources(include_boss: bool = False) -> List[Tuple[str, Dict[str, Any]]]:
     out: List[Tuple[str, Dict[str, Any]]] = []
@@ -205,6 +215,39 @@ def _hostile_to_patch(seed: Dict[str, Any], hostile: object, source_key: str, pl
     }
 
 
+def _pick_with_mob_type(
+    candidates: List[Tuple[str, Dict[str, Any]]],
+    mob_type: Optional[str],
+    count: int,
+    rng: random.Random,
+) -> List[Tuple[str, Dict[str, Any]]]:
+    mtype = str(mob_type or "any").strip().lower()
+    profile = MOB_TYPE_PROFILES.get(mtype) or {}
+    if not profile:
+        return rng.sample(candidates, min(count, len(candidates)))
+
+    by_rarity: Dict[str, List[Tuple[str, Dict[str, Any]]]] = {}
+    for rk, s in candidates:
+        rr = str(s.get("rarity", "common") or "common").lower()
+        by_rarity.setdefault(rr, []).append((rk, s))
+
+    picked: List[Tuple[str, Dict[str, Any]]] = []
+    for rarity, qty in profile.items():
+        pool = by_rarity.get(rarity, [])
+        if not pool:
+            continue
+        for _ in range(max(0, int(qty))):
+            picked.append(rng.choice(pool))
+
+    if not picked:
+        return rng.sample(candidates, min(count, len(candidates)))
+
+    while len(picked) < min(count, len(candidates)):
+        picked.append(rng.choice(candidates))
+
+    return picked[: min(count, len(candidates))]
+
+
 def pick_hostiles_from_filters(
     count: int = 4,
     region: Optional[str] = None,
@@ -213,6 +256,7 @@ def pick_hostiles_from_filters(
     seed: Optional[int] = None,
     level: int = 10,
     include_boss: bool = False,
+    mob_type: Optional[str] = None,
 ) -> List[Tuple[str, Dict[str, Any], Any]]:
     all_sources = _collect_seed_sources(include_boss=include_boss)
     filtered = [
@@ -224,7 +268,7 @@ def pick_hostiles_from_filters(
         return []
 
     rng = random.Random(seed)
-    picked = rng.sample(filtered, min(count, len(filtered)))
+    picked = _pick_with_mob_type(filtered, mob_type=mob_type, count=count, rng=rng)
     out: List[Tuple[str, Dict[str, Any], Any]] = []
     for rk, seed_dict in picked:
         lvl = int(level or seed_dict.get("min_spawn_level", 1) or 1)
@@ -244,6 +288,7 @@ def main() -> None:
     parser.add_argument("--city", default=None, help="City key (e.g. forest_small_city)")
     parser.add_argument("--dungeon", default=None, help="Dungeon id from DUNGEON_SETTINGS")
     parser.add_argument("--include-boss", action="store_true", default=False, help="Include boss_hostiles/world boss hostiles in source pool")
+    parser.add_argument("--mob-type", default="any", choices=sorted(MOB_TYPE_PROFILES.keys()), help="Mob formation profile for hostile rarity mix")
 
     # Output
     parser.add_argument("--dump-json", default=None, help="Path to write definitive hostile JSON objects")
@@ -258,6 +303,7 @@ def main() -> None:
         seed=args.seed,
         level=args.level,
         include_boss=args.include_boss,
+        mob_type=args.mob_type,
     )
 
     if not selected:
@@ -286,6 +332,7 @@ def main() -> None:
             "city": args.city,
             "dungeon": args.dungeon,
             "include_boss": bool(args.include_boss),
+            "mob_type": args.mob_type,
         },
         "hostiles": [
             _hostile_to_patch(seed=s, hostile=h, source_key=rk, player_baseline=player_baseline)

@@ -5,9 +5,10 @@ Lets the developer configure a party + hostile mob from seed data, then run
 a CombatSimulation and inspect the round-by-round log — all without leaving
 the TUI.
 """
+
 from __future__ import annotations
 
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Dict, Tuple
 
 from rich.markup import escape as rich_escape
 from textual import work
@@ -23,10 +24,63 @@ _REGIONS = [
 ]
 _POOL_TYPES = ["region", "city", "dungeon"]
 _PARTY_COMP = ["focused", "mixed"]
+_PARTY_BUILD = ["generated", "roster"]
+_MOB_TYPES = [
+    "any",
+    "scout_squad",
+    "raiding_party",
+    "bruiser_squad",
+    "mob_squad",
+    "delta_squad",
+    "mega_boss_battle",
+]
 
 _PARTY_SIZES  = ["1", "2", "3", "4", "5"]
 _MOB_SIZES    = ["1", "2", "3", "4", "5"]
 _LEVELS       = [str(i) for i in range(1, 111)]
+
+
+def _location_options_for_pool(pool: str) -> List[Tuple[str, str]]:
+    p = str(pool or "region").lower()
+    if p == "city":
+        try:
+            import game.constants as const  # noqa: PLC0415
+            keys = sorted((getattr(const, "CITY_DATA", {}) or {}).keys())
+            return [(k, k) for k in keys] or [("forest_small_city", "forest_small_city")]
+        except Exception:
+            return [("forest_small_city", "forest_small_city")]
+    if p == "dungeon":
+        try:
+            import game.constants as const  # noqa: PLC0415
+            ids = [str(d.get("dungeon_id")) for d in (getattr(const, "DUNGEON_SETTINGS", None) or []) if isinstance(d, dict) and d.get("dungeon_id")]
+            ids = sorted(set(ids))
+            return [(d, d) for d in ids] or [("grand_mausoleum", "grand_mausoleum")]
+        except Exception:
+            return [("grand_mausoleum", "grand_mausoleum")]
+    return [(r, r) for r in _REGIONS]
+
+
+def _character_options() -> List[Tuple[str, str]]:
+    try:
+        import game.constants as const  # noqa: PLC0415
+        out: List[Tuple[str, str]] = []
+        core_map = getattr(const, "CHARACTER_CLASS_MAP", {}) or {}
+        for cid, cname in core_map.items():
+            out.append((f"{cname} ({cid})", str(cid)))
+
+        seen = {v for _, v in out}
+        for seed in (getattr(const, "ATTAINABLE_PLAYER_CHARACTERS", None) or []):
+            if not isinstance(seed, dict):
+                continue
+            sid = str(seed.get("id") or "").strip()
+            if not sid or sid in seen:
+                continue
+            sname = str(seed.get("name") or sid)
+            out.append((f"{sname} ({sid})", sid))
+            seen.add(sid)
+        return out or [("Chock (technique)", "technique")]
+    except Exception:
+        return [("Chock (technique)", "technique")]
 
 
 class SimulationPanel(Vertical):
@@ -138,9 +192,19 @@ class SimulationPanel(Vertical):
     """
 
     def compose(self) -> ComposeResult:
+        char_opts = _character_options()
+        loc_opts = _location_options_for_pool("region")
         with Horizontal(id="sim-config-row"):
             with Vertical(id="sim-party-col"):
                 yield Static("── Party ──", classes="sim-section-header")
+                with Horizontal(classes="sim-row"):
+                    yield Label("Build", classes="sim-label")
+                    yield Select(
+                        [("Generated", "generated"), ("Roster", "roster")],
+                        value="generated",
+                        id="sim-party-build",
+                        allow_blank=False,
+                    )
                 with Horizontal(classes="sim-row"):
                     yield Label("Size", classes="sim-label")
                     yield Select(
@@ -173,6 +237,15 @@ class SimulationPanel(Vertical):
                         id="sim-party-comp",
                         allow_blank=False,
                     )
+                for i in range(1, 6):
+                    with Horizontal(classes="sim-row"):
+                        yield Label(f"P{i}", classes="sim-label")
+                        yield Select(
+                            char_opts,
+                            value=(char_opts[(i - 1) % len(char_opts)][1] if char_opts else "technique"),
+                            id=f"sim-party-slot-{i}",
+                            allow_blank=False,
+                        )
 
             with Vertical(id="sim-hostile-col"):
                 yield Static("── Hostiles ──", classes="sim-section-header")
@@ -186,7 +259,20 @@ class SimulationPanel(Vertical):
                     )
                 with Horizontal(classes="sim-row"):
                     yield Label("Location", classes="sim-label")
-                    yield Input(value="FOREST", id="sim-hostile-location")
+                    yield Select(
+                        loc_opts,
+                        value=(loc_opts[0][1] if loc_opts else "FOREST"),
+                        id="sim-hostile-location",
+                        allow_blank=False,
+                    )
+                with Horizontal(classes="sim-row"):
+                    yield Label("Mob", classes="sim-label")
+                    yield Select(
+                        [(m, m) for m in _MOB_TYPES],
+                        value="any",
+                        id="sim-hostile-mobtype",
+                        allow_blank=False,
+                    )
                 with Horizontal(classes="sim-row"):
                     yield Label("Boss", classes="sim-label")
                     yield Select(
@@ -232,6 +318,44 @@ class SimulationPanel(Vertical):
 
     # ── public API ────────────────────────────────────────────────────────
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        sid = event.select.id or ""
+        if sid == "sim-hostile-pool":
+            pool = self._get_select_value("sim-hostile-pool", "region")
+            opts = _location_options_for_pool(pool)
+            if not opts:
+                opts = [("FOREST", "FOREST")]
+            loc_sel = self.query_one("#sim-hostile-location", Select)
+            loc_sel.set_options(opts)
+            loc_sel.value = opts[0][1]
+        if sid == "sim-party-build":
+            build_mode = self._get_select_value("sim-party-build", "generated")
+            show_slots = (build_mode == "roster")
+            for i in range(1, 6):
+                try:
+                    self.query_one(f"#sim-party-slot-{i}", Select).display = show_slots
+                except Exception:
+                    pass
+
+    def on_mount(self) -> None:
+        # initialize conditional controls
+        build_mode = self._get_select_value("sim-party-build", "generated")
+        show_slots = (build_mode == "roster")
+        for i in range(1, 6):
+            try:
+                self.query_one(f"#sim-party-slot-{i}", Select).display = show_slots
+            except Exception:
+                pass
+        pool = self._get_select_value("sim-hostile-pool", "region")
+        opts = _location_options_for_pool(pool)
+        if opts:
+            try:
+                loc_sel = self.query_one("#sim-hostile-location", Select)
+                loc_sel.set_options(opts)
+                loc_sel.value = opts[0][1]
+            except Exception:
+                pass
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         if event.button.id == "sim-run-btn":
             event.stop()
@@ -247,13 +371,11 @@ class SimulationPanel(Vertical):
         except Exception:
             return fallback
 
-    def _get_input_value(self, input_id: str, fallback: str) -> str:
-        try:
-            ip = self.query_one(f"#{input_id}", Input)
-            v = str(ip.value or "").strip()
-            return v or fallback
-        except Exception:
-            return fallback
+    def _get_party_slots(self, size: int) -> List[str]:
+        vals: List[str] = []
+        for i in range(1, max(1, size) + 1):
+            vals.append(self._get_select_value(f"sim-party-slot-{i}", "technique"))
+        return vals
 
     @work(thread=True, exclusive=True)
     def _run_simulation(self) -> None:
@@ -261,16 +383,20 @@ class SimulationPanel(Vertical):
         self.app.call_from_thread(self._set_left, "[dim]Initialising…[/dim]")
         self.app.call_from_thread(self._set_right, "[dim]Building diagnostics…[/dim]")
         try:
+            party_size = int(self._get_select_value("sim-party-size",  "1"))
             payload = _execute_simulation(
-                party_size   = int(self._get_select_value("sim-party-size",  "1")),
-                party_level  = int(self._get_select_value("sim-party-level", "10")),
-                party_focus  = self._get_select_value("sim-party-focus", "technique"),
-                party_comp   = self._get_select_value("sim-party-comp", "mixed"),
-                hostile_pool = self._get_select_value("sim-hostile-pool", "region"),
-                hostile_location = self._get_input_value("sim-hostile-location", "FOREST"),
-                hostile_include_boss = (self._get_select_value("sim-hostile-boss", "no") == "yes"),
-                hostile_count = int(self._get_select_value("sim-hostile-count", "1")),
-                hostile_level = int(self._get_select_value("sim-hostile-level", "10")),
+                party_size=party_size,
+                party_level=int(self._get_select_value("sim-party-level", "10")),
+                party_focus=self._get_select_value("sim-party-focus", "technique"),
+                party_comp=self._get_select_value("sim-party-comp", "mixed"),
+                party_build=self._get_select_value("sim-party-build", "generated"),
+                party_slots=self._get_party_slots(party_size),
+                hostile_pool=self._get_select_value("sim-hostile-pool", "region"),
+                hostile_location=self._get_select_value("sim-hostile-location", "FOREST"),
+                hostile_mob_type=self._get_select_value("sim-hostile-mobtype", "any"),
+                hostile_include_boss=(self._get_select_value("sim-hostile-boss", "no") == "yes"),
+                hostile_count=int(self._get_select_value("sim-hostile-count", "1")),
+                hostile_level=int(self._get_select_value("sim-hostile-level", "10")),
             )
             left_lines = payload.get("left", [])
             right_lines = payload.get("right", [])
@@ -309,8 +435,11 @@ def _execute_simulation(
     party_level: int,
     party_focus: str,
     party_comp: str,
+    party_build: str,
+    party_slots: List[str],
     hostile_pool: str,
     hostile_location: str,
+    hostile_mob_type: str,
     hostile_include_boss: bool,
     hostile_count: int,
     hostile_level: int,
@@ -323,22 +452,56 @@ def _execute_simulation(
     )
     from combat_balancing_simulation.combat_simulator import CombatSimulation  # noqa: PLC0415
     from game.objects.player_game import PlayerGame  # noqa: PLC0415
+    from game.objects.player import generate_player_from_attainable_character_seed  # noqa: PLC0415
+    import game.constants as const  # noqa: PLC0415
 
     _FOCUSES_CYCLE = ["technique", "spirit", "magic", "tech", "skill"]
 
     # ── Build party ───────────────────────────────────────────────────────
     pg = PlayerGame()
     players = []
+
+    roster_map = {
+        str(s.get("id")): dict(s)
+        for s in (getattr(const, "ATTAINABLE_PLAYER_CHARACTERS", None) or [])
+        if isinstance(s, dict) and s.get("id")
+    }
+    class_map = getattr(const, "CHARACTER_NPC_CLASS_MAP", {}) or {}
+
     for i in range(max(1, party_size)):
-        use_mixed = str(party_comp or "mixed").lower() == "mixed"
-        focus = _FOCUSES_CYCLE[i % len(_FOCUSES_CYCLE)] if use_mixed else party_focus
-        p = generate_player(
-            name=f"P{i + 1}_{focus[:3].title()}",
-            focus=focus,
-            target_level=party_level,
-            player_game=pg,
-            seed=1337 + i,
-        )
+        build_mode = str(party_build or "generated").lower()
+        selected = str((party_slots[i] if i < len(party_slots) else "") or "").strip()
+
+        p = None
+        if build_mode == "roster" and selected:
+            if selected in roster_map:
+                seed = dict(roster_map[selected])
+                seed["level"] = int(party_level)
+                p = generate_player_from_attainable_character_seed(seed)
+            if p is None:
+                focus = class_map.get(selected) or (selected if selected in _FOCUSES_CYCLE else party_focus)
+                p = generate_player(
+                    name=f"P{i + 1}_{selected[:3].title()}",
+                    focus=focus,
+                    target_level=party_level,
+                    player_game=pg,
+                    seed=1337 + i,
+                )
+                if selected not in _FOCUSES_CYCLE:
+                    p.npc_id = selected
+        else:
+            use_mixed = str(party_comp or "mixed").lower() == "mixed"
+            focus = _FOCUSES_CYCLE[i % len(_FOCUSES_CYCLE)] if use_mixed else party_focus
+            p = generate_player(
+                name=f"P{i + 1}_{focus[:3].title()}",
+                focus=focus,
+                target_level=party_level,
+                player_game=pg,
+                seed=1337 + i,
+            )
+
+        if p is None:
+            continue
         players.append(p)
         pg.add_character(p)
 
@@ -360,12 +523,13 @@ def _execute_simulation(
         level=hostile_level,
         include_boss=bool(hostile_include_boss),
         seed=7331,
+        mob_type=hostile_mob_type,
     )
     if not selected:
         return {
             "left": [
                 f"[yellow]No hostiles found for pool={pool!r}, location={rich_escape(loc)!r}, "
-                f"level={hostile_level}, include_boss={hostile_include_boss}.[/yellow]"
+                f"level={hostile_level}, include_boss={hostile_include_boss}, mob_type={hostile_mob_type}.[/yellow]"
             ],
             "right": ["[yellow]No diagnostics available.[/yellow]"],
         }
@@ -382,11 +546,11 @@ def _execute_simulation(
     hostile_names = ", ".join(rich_escape(h.name) for h in hostiles)
     left_lines.append("[bold]Circumstance[/bold]")
     left_lines.append(
-        f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} focus={party_focus} comp={party_comp})"
+        f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} focus={party_focus} comp={party_comp} build={party_build})"
     )
     left_lines.append(
         f"[bold]Hostiles:[/bold] {hostile_names}  (pool={pool} location={rich_escape(loc)} "
-        f"Lv.{hostile_level} boss={hostile_include_boss})"
+        f"mob={hostile_mob_type} Lv.{hostile_level} boss={hostile_include_boss})"
     )
     left_lines.append("")
     left_lines.append("[bold]Simulator Output[/bold]")
