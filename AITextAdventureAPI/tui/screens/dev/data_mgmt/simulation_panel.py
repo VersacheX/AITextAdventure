@@ -21,6 +21,8 @@ _FOCUSES = ["technique", "spirit", "magic", "tech", "skill"]
 _REGIONS = [
     "DESERT", "FOREST", "GRASSLAND", "MOUNTAINS", "SHALLOWS", "SNOW", "SWAMP",
 ]
+_POOL_TYPES = ["region", "city", "dungeon"]
+_PARTY_COMP = ["focused", "mixed"]
 
 _PARTY_SIZES  = ["1", "2", "3", "4", "5"]
 _MOB_SIZES    = ["1", "2", "3", "4", "5"]
@@ -163,15 +165,34 @@ class SimulationPanel(Vertical):
                         id="sim-party-focus",
                         allow_blank=False,
                     )
+                with Horizontal(classes="sim-row"):
+                    yield Label("Comp", classes="sim-label")
+                    yield Select(
+                        [("Focused", "focused"), ("Mixed", "mixed")],
+                        value="mixed",
+                        id="sim-party-comp",
+                        allow_blank=False,
+                    )
 
             with Vertical(id="sim-hostile-col"):
                 yield Static("── Hostiles ──", classes="sim-section-header")
                 with Horizontal(classes="sim-row"):
-                    yield Label("Region", classes="sim-label")
+                    yield Label("Pool", classes="sim-label")
                     yield Select(
-                        [(r.title(), r) for r in _REGIONS],
-                        value="FOREST",
-                        id="sim-hostile-region",
+                        [("Region", "region"), ("City", "city"), ("Dungeon", "dungeon")],
+                        value="region",
+                        id="sim-hostile-pool",
+                        allow_blank=False,
+                    )
+                with Horizontal(classes="sim-row"):
+                    yield Label("Location", classes="sim-label")
+                    yield Input(value="FOREST", id="sim-hostile-location")
+                with Horizontal(classes="sim-row"):
+                    yield Label("Boss", classes="sim-label")
+                    yield Select(
+                        [("No", "no"), ("Yes", "yes")],
+                        value="no",
+                        id="sim-hostile-boss",
                         allow_blank=False,
                     )
                 with Horizontal(classes="sim-row"):
@@ -226,6 +247,14 @@ class SimulationPanel(Vertical):
         except Exception:
             return fallback
 
+    def _get_input_value(self, input_id: str, fallback: str) -> str:
+        try:
+            ip = self.query_one(f"#{input_id}", Input)
+            v = str(ip.value or "").strip()
+            return v or fallback
+        except Exception:
+            return fallback
+
     @work(thread=True, exclusive=True)
     def _run_simulation(self) -> None:
         self.app.call_from_thread(self._set_status, "Running…")
@@ -236,7 +265,10 @@ class SimulationPanel(Vertical):
                 party_size   = int(self._get_select_value("sim-party-size",  "1")),
                 party_level  = int(self._get_select_value("sim-party-level", "10")),
                 party_focus  = self._get_select_value("sim-party-focus", "technique"),
-                region       = self._get_select_value("sim-hostile-region", "FOREST"),
+                party_comp   = self._get_select_value("sim-party-comp", "mixed"),
+                hostile_pool = self._get_select_value("sim-hostile-pool", "region"),
+                hostile_location = self._get_input_value("sim-hostile-location", "FOREST"),
+                hostile_include_boss = (self._get_select_value("sim-hostile-boss", "no") == "yes"),
                 hostile_count = int(self._get_select_value("sim-hostile-count", "1")),
                 hostile_level = int(self._get_select_value("sim-hostile-level", "10")),
             )
@@ -276,7 +308,10 @@ def _execute_simulation(
     party_size: int,
     party_level: int,
     party_focus: str,
-    region: str,
+    party_comp: str,
+    hostile_pool: str,
+    hostile_location: str,
+    hostile_include_boss: bool,
     hostile_count: int,
     hostile_level: int,
 ) -> dict:
@@ -295,7 +330,8 @@ def _execute_simulation(
     pg = PlayerGame()
     players = []
     for i in range(max(1, party_size)):
-        focus = _FOCUSES_CYCLE[i % len(_FOCUSES_CYCLE)] if i > 0 else party_focus
+        use_mixed = str(party_comp or "mixed").lower() == "mixed"
+        focus = _FOCUSES_CYCLE[i % len(_FOCUSES_CYCLE)] if use_mixed else party_focus
         p = generate_player(
             name=f"P{i + 1}_{focus[:3].title()}",
             focus=focus,
@@ -304,18 +340,33 @@ def _execute_simulation(
             seed=1337 + i,
         )
         players.append(p)
-        pg.party.append(p)
+        pg.add_character(p)
 
-    # ── Build hostiles ────────────────────────────────────────────────────
+    region = city = dungeon = None
+    loc = str(hostile_location or "").strip()
+    pool = str(hostile_pool or "region").lower()
+    if pool == "city":
+        city = loc.lower()
+    elif pool == "dungeon":
+        dungeon = loc.lower()
+    else:
+        region = loc.upper()
+
     selected = pick_hostiles_from_filters(
         count=max(1, hostile_count),
         region=region,
+        city=city,
+        dungeon=dungeon,
         level=hostile_level,
+        include_boss=bool(hostile_include_boss),
         seed=7331,
     )
     if not selected:
         return {
-            "left": [f"[yellow]No hostiles found for region '{region}' at level {hostile_level}.[/yellow]"],
+            "left": [
+                f"[yellow]No hostiles found for pool={pool!r}, location={rich_escape(loc)!r}, "
+                f"level={hostile_level}, include_boss={hostile_include_boss}.[/yellow]"
+            ],
             "right": ["[yellow]No diagnostics available.[/yellow]"],
         }
 
@@ -330,8 +381,13 @@ def _execute_simulation(
     party_names = ", ".join(rich_escape(p.name) for p in players)
     hostile_names = ", ".join(rich_escape(h.name) for h in hostiles)
     left_lines.append("[bold]Circumstance[/bold]")
-    left_lines.append(f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} focus={party_focus})")
-    left_lines.append(f"[bold]Hostiles:[/bold] {hostile_names}  (region={region} Lv.{hostile_level})")
+    left_lines.append(
+        f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} focus={party_focus} comp={party_comp})"
+    )
+    left_lines.append(
+        f"[bold]Hostiles:[/bold] {hostile_names}  (pool={pool} location={rich_escape(loc)} "
+        f"Lv.{hostile_level} boss={hostile_include_boss})"
+    )
     left_lines.append("")
     left_lines.append("[bold]Simulator Output[/bold]")
 
