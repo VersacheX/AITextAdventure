@@ -74,6 +74,10 @@ RARITY_ABILITY_COUNTS = {
  'notfound':4,
 }
 
+# Phase 1 policy: random hostiles should use explicit seed definitions for abilities.
+# Missing abilities are not auto-filled unless explicitly requested by tooling flows.
+AUTO_FILL_MISSING_HOSTILE_ABILITIES = False
+
 # Rarity -> affinity category assignment for weaknesses/resistances/immunities
 # common -> weakness, uncommon -> resistance, rare -> immunity, superrare -> immunity
 RARITY_AFFINITY_CATEGORY = {
@@ -135,9 +139,9 @@ def region_key_to_region_name(region_key: str) -> str:
 
 
 ########### RESEED EXISTING HOSTILES ##############
-def reseed_existing_hostile(e, retain_abilities = False, retain_stats = False) -> None: 
+def reseed_existing_hostile(e, retain_abilities = False, retain_stats = False, auto_fill_missing_abilities: bool = AUTO_FILL_MISSING_HOSTILE_ABILITIES) -> None: 
     generate_derived_stats(e, retain_stats = retain_stats)  
-    reseed_hostile(e, retain_abilities = retain_abilities) 
+    reseed_hostile(e, retain_abilities = retain_abilities, auto_fill_missing_abilities=auto_fill_missing_abilities) 
     apply_rarity_boost_and_awards(e)
 
 def generate_derived_stats(e, retain_stats = False) -> None:
@@ -145,7 +149,7 @@ def generate_derived_stats(e, retain_stats = False) -> None:
     derived = estimate_stats_from_seed(e["seed"], level, retain_stats = retain_stats)  # Corrected to use 'e["seed"]'
     e['derived'] = derived
 
-def reseed_hostile(e, retain_abilities = False) -> None:
+def reseed_hostile(e, retain_abilities = False, auto_fill_missing_abilities: bool = AUTO_FILL_MISSING_HOSTILE_ABILITIES) -> None:
     seed = e["seed"]
     rid = e.get("region_key")
     if rid:
@@ -159,33 +163,30 @@ def reseed_hostile(e, retain_abilities = False) -> None:
     desired_abil_count = int(RARITY_ABILITY_COUNTS.get(rarity,0))
     existing = seed.get("player_abilities") or []
     cleaned_existing = []
-    # if retain_abilities do not clean
-    if not retain_abilities:
-        if existing and isinstance(existing, list):
-            all_abils = const.PLAYER_ABILITY_SEEDS
-            lookup = {a.get('id'): a for a in all_abils if a and isinstance(a, dict) and a.get('id')}
-            for aid in existing:
-                a = lookup.get(aid)
-                if not a:
-                    continue
-                elems = [str(x).lower() for x in (a.get('elements') or [])]
-                if any(x in allowed for x in elems):
-                    #ensure derived stats meet requirements
-                    if meets_requirements(a, e, a.get('level')):
-                        cleaned_existing.append(aid)
-        #print (f'cleaned existing abilities for {seed.get("name")}: {cleaned_existing}')
-    else:
-        cleaned_existing = existing if isinstance(existing, list) else []
+    seed_stats = e.get('derived') or estimate_stats_from_seed(seed, int(e.get('min_spawn_level', 1) or 1))
 
-    print (f'desired ability count for rarity {rarity}: {desired_abil_count}, existing cleaned: {cleaned_existing}')
-    if len(cleaned_existing) < desired_abil_count and len(allowed) > 0:
+    if existing and isinstance(existing, list):
+        all_abils = const.PLAYER_ABILITY_SEEDS
+        lookup = {a.get('id'): a for a in all_abils if a and isinstance(a, dict) and a.get('id')}
+        for aid in existing:
+            a = lookup.get(aid)
+            if not a:
+                continue
+            # random hostiles should not receive hostile-only unique abilities from pooled assignment
+            if bool(a.get('non_player_ability', False)):
+                continue
+            # Keep pre-seeded abilities as authoritative; only enforce requirement checks.
+            if meets_requirements(a, seed_stats, a.get('level')):
+                cleaned_existing.append(aid)
+
+    if retain_abilities:
+        assigned_abilities = existing if isinstance(existing, list) else []
+    elif auto_fill_missing_abilities and len(cleaned_existing) < desired_abil_count and len(allowed) > 0:
         to_pick = max(0, desired_abil_count - len(cleaned_existing))
         picks = select_abilities_for_seed(seed, allowed, to_pick, int(e.get('min_spawn_level',1) or 1))
         assigned_abilities = list(cleaned_existing) + picks
-        #print (f'picked additional abilities for {seed.get("name")}: {picks}')
     else:
         assigned_abilities = cleaned_existing
-    #print (f'assigned abilities for {seed.get("name")}: {assigned_abilities}')
 
     seed['player_abilities'] = assigned_abilities if assigned_abilities else None
     #input(f'final assigned abilities for {seed.get("name")}: {seed["player_abilities"]}')
@@ -516,6 +517,9 @@ def select_abilities_for_seed(seed: Dict[str, Any], allowed_elements: set, desir
     for a in all_abils:
         if not a or not isinstance(a, dict):
             print (f'skipping invalid ability: {a}')
+            continue
+        # Never assign hostile-only unique abilities to random hostile pooled picks.
+        if bool(a.get('non_player_ability', False)):
             continue
         elems = a.get('elements') or []
         # normalize elements to lowercase strings
@@ -1020,7 +1024,7 @@ def instantiate_random_hostiles(count: int, level: int, selected_region: str = N
     # select count seeds at random from the selected region
     region_seeds = [s for rk, s in seeds if rk == selected_region] if selected_region else [s for rk, s in seeds]
 
-    # Full (non-MH) region pool, kept so we can fall back to it when Monster
+    # Full (non-MH) region pool, kept so we can fall back to when Monster
     # Hunter has nothing left to offer in this region.
     full_region_seeds = list(region_seeds)
 
