@@ -587,7 +587,8 @@ class Player:
 		levels_gained = 0
 		while self.experience >= self.get_required_experience_to_level():
 			self.experience -= self.get_required_experience_to_level()
-			self.level += 1
+			if self.level <= const.LEVEL_CAP:
+			   self.level += 1
 			levels_gained += 1
 		return levels_gained
 

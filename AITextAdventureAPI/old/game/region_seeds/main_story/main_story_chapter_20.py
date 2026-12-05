@@ -752,6 +752,8 @@ TASKS = [
 			{ 'event_type': 'award_item', 'params': { 'item_id': 'memory_tonic_ch20' }}
 		]
 	},
+	# possible alteration where if the players have the tonic they can offer it to her.  she acts like she has her memory then the players are transported to the dungeon facing oracle and reliquary again
+	# this would require removing the kess lines to gather those items as well as remove the void bracelet and tasks tied to marlo finch to get the void bracelet
 	{ #AND THIS EVENT HERE IS THE CLOSER ENSURING THE PLAYERS DO THE REGIONALS DURING THIS CHAPTER
 		'task_id': 'main_story_ch20_complete_regional_quest_2_lock',
 		'type': 'complete_regional_quests_2',

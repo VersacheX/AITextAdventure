@@ -296,12 +296,6 @@ TASKS = [
 				'params': {
 					'task_id': 'swamp_large_city_type_d_deliver_marrow_shard'
 				}
-			},
-			{
-				'event_type': 'award_task',
-				'params': {
-					'task_id': 'swamp_large_city_b_void_gauntlet'
-				}
 			}
 		]
 	},

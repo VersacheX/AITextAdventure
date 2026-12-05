@@ -410,7 +410,7 @@ class RandomHostile:
 			levels_gained = p.gain_experience(final_xp)
 			# record
 			xp_awarded_map[pid] = xp_awarded_map.get(pid,0) + final_xp
-			if levels_gained:
+			if levels_gained and p.level < const.LEVEL_CAP:
 				if levels_gained > 0:
 					for (lg) in range(levels_gained):
 						p.check_level_up_awards()

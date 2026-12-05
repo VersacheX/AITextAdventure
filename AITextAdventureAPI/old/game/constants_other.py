@@ -20,6 +20,8 @@ PLAYER_ABILITY_SEEDS.extend(UNIQUE_CHARACTER_ABILITY_SEEDS)
 # sort by level so module export is ordered
 PLAYER_ABILITY_SEEDS.sort(key=lambda s: s.get("level",0))
 
+LEVEL_CAP=110
+
 BENEFICIAL_PLAYER_ABILITY_EFFECTS = [
     "heal",
     "status",
