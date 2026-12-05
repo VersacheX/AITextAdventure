@@ -58,16 +58,21 @@ def _location_options_for_pool(pool: str) -> List[Tuple[str, str]]:
 
 
 def _character_options() -> List[Tuple[str, str]]:
+    # Prefer robust loading from constants; fall back to main_characters map.
+    out: List[Tuple[str, str]] = []
+    seen: set[str] = set()
     try:
         import game.constants as const  # noqa: PLC0415
 
-        out: List[Tuple[str, str]] = []
         core_map = getattr(const, "CHARACTER_CLASS_MAP", {}) or {}
         for cid, cname in core_map.items():
-            out.append((f"{cname} ({cid})", str(cid)))
+            sid = str(cid)
+            if sid in seen:
+                continue
+            out.append((f"{cname} ({sid})", sid))
+            seen.add(sid)
 
-        seen = {v for _, v in out}
-        for seed in (getattr.const, "ATTAINABLE_PLAYER_CHARACTERS", None) or []:
+        for seed in (getattr(const, "ATTAINABLE_PLAYER_CHARACTERS", None) or []):
             if not isinstance(seed, dict):
                 continue
             sid = str(seed.get("id") or "").strip()
@@ -76,9 +81,29 @@ def _character_options() -> List[Tuple[str, str]]:
             sname = str(seed.get("name") or sid)
             out.append((f"{sname} ({sid})", sid))
             seen.add(sid)
-        return out or [("Chock (technique)", "technique")]
     except Exception:
-        return [("Chock (technique)", "technique")]
+        try:
+            from game.region_seeds import main_characters as mc  # noqa: PLC0415
+
+            core_map = getattr(mc, "CHARACTER_CLASS_MAP", {}) or {}
+            for cid, cname in core_map.items():
+                sid = str(cid)
+                if sid in seen:
+                    continue
+                out.append((f"{cname} ({sid})", sid))
+                seen.add(sid)
+        except Exception:
+            pass
+
+    if not out:
+        out = [
+            ("Chock (technique)", "technique"),
+            ("Kaera (spirit)", "spirit"),
+            ("Moxie (magic)", "magic"),
+            ("Kade (tech)", "tech"),
+            ("Poise (skill)", "skill"),
+        ]
+    return out
 
 
 class SimulationPanel(Vertical):
@@ -198,6 +223,8 @@ class SimulationPanel(Vertical):
 
     def compose(self) -> ComposeResult:
         char_opts = _character_options()
+        self._all_char_opts = list(char_opts)
+        self._updating_party_slots = False
         loc_opts = _location_options_for_pool("region")
 
         with Horizontal(id="sim-root"):
@@ -237,22 +264,6 @@ class SimulationPanel(Vertical):
                                 [(l, l) for l in _LEVELS],
                                 value="10",
                                 id="sim-party-level",
-                                allow_blank=False,
-                            )
-                        with Horizontal(classes="sim-row"):
-                            yield Label("Focus", classes="sim-label")
-                            yield Select(
-                                [(f.title(), f) for f in _FOCUSES],
-                                value="technique",
-                                id="sim-party-focus",
-                                allow_blank=False,
-                            )
-                        with Horizontal(classes="sim-row"):
-                            yield Label("Comp", classes="sim-label")
-                            yield Select(
-                                [("Focused", "focused"), ("Mixed", "mixed")],
-                                value="mixed",
-                                id="sim-party-comp",
                                 allow_blank=False,
                             )
                         for i in range(1, 6):
@@ -330,11 +341,15 @@ class SimulationPanel(Vertical):
     def on_mount(self) -> None:
         self._refresh_party_slot_visibility()
         self._refresh_location_options(reset_value=True)
+        self._refresh_party_slot_options()
 
     def on_select_changed(self, event: Select.Changed) -> None:
         sid = event.select.id or ""
         if sid in {"sim-party-build", "sim-party-size"}:
             self._refresh_party_slot_visibility()
+            self._refresh_party_slot_options()
+        elif sid.startswith("sim-party-slot-"):
+            self._refresh_party_slot_options(changed_id=sid)
         if sid == "sim-hostile-pool":
             self._refresh_location_options(reset_value=True)
 
@@ -350,6 +365,40 @@ class SimulationPanel(Vertical):
         for i in range(1, 6):
             row = self.query_one(f"#sim-party-slot-row-{i}", Horizontal)
             row.display = bool(show_slots and i <= size)
+
+    def _refresh_party_slot_options(self, changed_id: str | None = None) -> None:
+        if getattr(self, "_updating_party_slots", False):
+            return
+        self._updating_party_slots = True
+        try:
+            build_mode = self._get_select_value("sim-party-build", "generated")
+            if build_mode != "roster":
+                return
+            size = int(self._get_select_value("sim-party-size", "1") or 1)
+            all_opts = list(getattr(self, "_all_char_opts", []) or _character_options())
+            all_ids = [v for _, v in all_opts]
+
+            # normalize current picks into unique assignments first
+            used: set[str] = set()
+            current: Dict[int, str] = {}
+            for i in range(1, size + 1):
+                sid = self._get_select_value(f"sim-party-slot-{i}", all_ids[0] if all_ids else "technique")
+                if sid in used:
+                    sid = next((x for x in all_ids if x not in used), sid)
+                used.add(sid)
+                current[i] = sid
+
+            # apply per-slot option sets excluding ids used by other visible slots
+            for i in range(1, size + 1):
+                sel = self.query_one(f"#sim-party-slot-{i}", Select)
+                reserved_by_others = {v for k, v in current.items() if k != i}
+                opts = [(lbl, vid) for (lbl, vid) in all_opts if (vid not in reserved_by_others) or (vid == current[i])]
+                if not opts:
+                    opts = all_opts
+                sel.set_options(opts)
+                sel.value = current[i]
+        finally:
+            self._updating_party_slots = False
 
     def _refresh_location_options(self, *, reset_value: bool) -> None:
         pool = self._get_select_value("sim-hostile-pool", "region")
@@ -383,8 +432,6 @@ class SimulationPanel(Vertical):
             payload = _execute_simulation(
                 party_size=party_size,
                 party_level=int(self._get_select_value("sim-party-level", "10")),
-                party_focus=self._get_select_value("sim-party-focus", "technique"),
-                party_comp=self._get_select_value("sim-party-comp", "mixed"),
                 party_build=self._get_select_value("sim-party-build", "generated"),
                 party_slots=self._get_party_slots(party_size),
                 hostile_pool=self._get_select_value("sim-hostile-pool", "region"),
@@ -427,8 +474,6 @@ def _execute_simulation(
     *,
     party_size: int,
     party_level: int,
-    party_focus: str,
-    party_comp: str,
     party_build: str,
     party_slots: List[str],
     hostile_pool: str,
@@ -471,7 +516,7 @@ def _execute_simulation(
                 seed["level"] = int(party_level)
                 player = generate_player_from_attainable_character_seed(seed)
             if player is None:
-                focus = class_map.get(selected) or (selected if selected in focus_cycle else party_focus)
+                focus = class_map.get(selected) or (selected if selected in focus_cycle else focus_cycle[i % len(focus_cycle)])
                 player = generate_player(
                     name=f"P{i + 1}_{selected[:3].title()}",
                     focus=focus,
@@ -482,8 +527,7 @@ def _execute_simulation(
                 if selected not in focus_cycle:
                     player.npc_id = selected
         else:
-            use_mixed = str(party_comp or "mixed").lower() == "mixed"
-            focus = focus_cycle[i % len(focus_cycle)] if use_mixed else party_focus
+            focus = focus_cycle[i % len(focus_cycle)]
             player = generate_player(
                 name=f"P{i + 1}_{focus[:3].title()}",
                 focus=focus,
@@ -537,7 +581,7 @@ def _execute_simulation(
     hostile_names = ", ".join(rich_escape(h.name) for h in hostiles)
     output_lines.append("[bold]Circumstance[/bold]")
     output_lines.append(
-        f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} focus={party_focus} comp={party_comp} build={party_build})"
+        f"[bold]Party   :[/bold] {party_names}  (Lv.{party_level} build={party_build})"
     )
     output_lines.append(
         f"[bold]Hostiles:[/bold] {hostile_names}  (pool={pool} location={rich_escape(loc)} mob={hostile_mob_type} Lv.{hostile_level} boss={hostile_include_boss})"
