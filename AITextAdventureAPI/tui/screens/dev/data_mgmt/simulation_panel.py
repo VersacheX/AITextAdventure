@@ -1,8 +1,8 @@
 ﻿"""
 Simulation panel for the dev data-management screen.
 
-Left side: simulation filters and setup controls.
-Right side: simulation output and empirical diagnostics.
+Left side: combat playback output.
+Right side: filters/setup and post-sim empirical results.
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ def _character_options() -> List[Tuple[str, str]]:
             out.append((f"{cname} ({cid})", str(cid)))
 
         seen = {v for _, v in out}
-        for seed in (getattr(const, "ATTAINABLE_PLAYER_CHARACTERS", None) or []):
+        for seed in (getattr.const, "ATTAINABLE_PLAYER_CHARACTERS", None) or []:
             if not isinstance(seed, dict):
                 continue
             sid = str(seed.get("id") or "").strip()
@@ -95,27 +95,42 @@ class SimulationPanel(Vertical):
         height: 1fr;
     }
 
-    #sim-filters-col {
-        width: 44;
-        min-width: 40;
-        max-width: 56;
+    #sim-fight-col {
+        width: 2fr;
         height: 1fr;
         border: solid $accent 30%;
         padding: 0 1;
         margin-right: 1;
     }
 
-    #sim-filter-scroll {
-        width: 100%;
-        height: 1fr;
-        overflow-y: auto;
+    #sim-fight-title {
+        height: auto;
+        text-style: bold;
+        color: $accent;
+        margin: 1 0;
     }
 
-    #sim-output-col {
-        width: 1fr;
+    #sim-output-log {
+        width: 100%;
+        height: 1fr;
+        min-height: 16;
+        overflow-y: auto;
+        overflow-x: auto;
+    }
+
+    #sim-side-col {
+        width: 54;
+        min-width: 46;
+        max-width: 64;
         height: 1fr;
         border: solid $accent 30%;
         padding: 0 1;
+    }
+
+    #sim-side-scroll {
+        width: 100%;
+        height: 1fr;
+        overflow-y: auto;
     }
 
     .sim-section-header {
@@ -157,39 +172,21 @@ class SimulationPanel(Vertical):
         min-width: 12;
     }
 
-    #sim-output-headers {
+    #sim-results-title {
         height: auto;
-        width: 100%;
+        text-style: bold;
+        color: $accent;
         margin: 1 0;
     }
 
-    .sim-output-title {
-        text-style: bold;
-        color: $accent;
-    }
-
-    #sim-output-row {
+    #sim-results-log {
         width: 100%;
-        height: 1fr;
-    }
-
-    #sim-sim-col, #sim-results-col {
-        width: 1fr;
-        height: 1fr;
+        height: 18;
+        min-height: 10;
         border: solid $accent 20%;
-        padding: 0 1;
-    }
-
-    #sim-sim-col {
-        margin-right: 1;
-    }
-
-    #sim-sim-log, #sim-results-log {
-        width: 100%;
-        height: 1fr;
-        min-height: 12;
         overflow-y: auto;
         overflow-x: auto;
+        padding: 0 1;
     }
 
     #sim-status {
@@ -204,9 +201,18 @@ class SimulationPanel(Vertical):
         loc_opts = _location_options_for_pool("region")
 
         with Horizontal(id="sim-root"):
-            with Vertical(id="sim-filters-col"):
-                yield Static("── Filters / Setup ──", classes="sim-section-header")
-                with ScrollableContainer(id="sim-filter-scroll"):
+            with Vertical(id="sim-fight-col"):
+                yield Static("── Fight Playback ──", id="sim-fight-title")
+                yield ScrollableContainer(
+                    Static("Run simulation to view the combat play-by-play.", id="sim-output-text"),
+                    id="sim-output-log",
+                    can_focus=True,
+                )
+
+            with Vertical(id="sim-side-col"):
+                with ScrollableContainer(id="sim-side-scroll"):
+                    yield Static("── Filters / Setup ──", classes="sim-section-header")
+
                     with Vertical(classes="sim-box"):
                         yield Static("Party", classes="sim-section-header")
                         with Horizontal(classes="sim-row"):
@@ -312,23 +318,12 @@ class SimulationPanel(Vertical):
 
                     yield Button("▶  Run Simulation", id="sim-run-btn", variant="success")
 
-            with Vertical(id="sim-output-col"):
-                with Horizontal(id="sim-output-headers"):
-                    yield Static("── Simulator Output ──", classes="sim-output-title")
-                    yield Static("── Results + Suggestions ──", classes="sim-output-title")
-                with Horizontal(id="sim-output-row"):
-                    with Vertical(id="sim-sim-col"):
-                        yield ScrollableContainer(
-                            Static("Run simulation to view combat log.", id="sim-output-text"),
-                            id="sim-sim-log",
-                            can_focus=True,
-                        )
-                    with Vertical(id="sim-results-col"):
-                        yield ScrollableContainer(
-                            Static("Run simulation to view diagnostics.", id="sim-results-text"),
-                            id="sim-results-log",
-                            can_focus=True,
-                        )
+                    yield Static("── Results + Suggestions ──", id="sim-results-title")
+                    yield ScrollableContainer(
+                        Static("Run simulation to view diagnostics.", id="sim-results-text"),
+                        id="sim-results-log",
+                        can_focus=True,
+                    )
 
         yield Static("", id="sim-status")
 
